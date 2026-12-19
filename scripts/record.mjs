@@ -1,6 +1,7 @@
 // Records a scripted demo of the running app (for social media + README).
 // Usage: npm run preview (in another terminal), then:
-//   node scripts/record.mjs vertical <out-dir>   → 1080×1920 webm (TikTok / Reels / Shorts)
+//   node scripts/record.mjs vertical <out-dir>   → 1080×1920 webm, full ~40 s take
+//   node scripts/record.mjs short    <out-dir>   → 1080×1920 webm, ~20 s cut (TikTok / Reels / Shorts)
 //   node scripts/record.mjs frames   <out-dir>   → PNG frames for the README GIF
 import { chromium } from '@playwright/test';
 import { mkdirSync, renameSync } from 'node:fs';
@@ -11,7 +12,9 @@ mkdirSync(out, { recursive: true });
 const args = process.platform === 'darwin' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : [];
 const browser = await chromium.launch({ args });
 
-const vertical = mode === 'vertical';
+const short = mode === 'short';
+const vertical = mode === 'vertical' || short;
+const T = (full, cut) => (short ? cut : full);
 const viewport = vertical ? { width: 540, height: 960 } : { width: 960, height: 600 };
 const ctx = await browser.newContext({
   viewport,
@@ -34,9 +37,12 @@ async function shootLoop() {
 async function glide(points, ms) {
   const scr = [];
   for (const [x, y] of points) scr.push(await at(x, y));
-  const steps = Math.max(2, Math.round(ms / 16));
-  for (let i = 0; i <= steps; i++) {
-    const t = (i / steps) * (scr.length - 1);
+  // wall-clock based, so the take lasts as long as planned however slow each move is
+  const t0 = Date.now();
+  for (let done = false; !done; ) {
+    const u = Math.min(1, (Date.now() - t0) / ms);
+    done = u >= 1;
+    const t = u * (scr.length - 1);
     const k = Math.min(scr.length - 2, Math.floor(t));
     const f = t - k;
     const e = f * f * (3 - 2 * f);
@@ -53,24 +59,24 @@ if (!vertical) {
   shooting = true;
   shootLoop();
 } else {
-  await wait(4200); // let the cinematic intro play
+  await wait(T(4200, 3000)); // let the cinematic intro play
 }
 
 // 1. eyes follow the cursor
-await glide([[1150, 150], [150, 220], [200, 1050], [1150, 1000], [690, 120]], vertical ? 4200 : 3200);
+await glide([[1150, 150], [150, 220], [200, 1050], [1150, 1000], [690, 120]], vertical ? T(4200, 2600) : 3200);
 // 2. close to her nose → she goes cross-eyed
 await glide([[690, 120], [715, 760]], 900);
-await wait(900);
+await wait(T(900, 600));
 // 3. petting
 const [hx, hy] = await at(700, 330);
 await page.mouse.move(hx, hy);
 await page.mouse.down();
-for (let i = 0; i < 9; i++) {
+for (let i = 0; i < T(9, 7); i++) {
   await glide([[620, 330], [790, 320]], 190);
   await glide([[790, 320], [620, 330]], 190);
 }
 await page.mouse.up();
-await wait(1200);
+await wait(T(1200, 800));
 // 4. boops
 await glide([[700, 330], [725, 820]], 500);
 for (let i = 0; i < 3; i++) {
@@ -79,22 +85,23 @@ for (let i = 0; i < 3; i++) {
   await wait(380);
 }
 // 5. tease the paws
-await glide([[725, 820], [560, 1060], [900, 1080], [600, 1100], [860, 1060]], 2200);
+await glide([[725, 820], [560, 1060], [900, 1080], [600, 1100], [860, 1060]], T(2200, 1400));
 // 6. the secret
 await glide([[860, 1060], [533, 445]], 900);
 await wait(250);
 const [sx, sy] = await at(533, 445);
 await page.mouse.click(sx, sy);
 await glide([[533, 445], [1180, 140]], 800);
-await wait(vertical ? 5200 : 3200);
+await wait(vertical ? T(5200, 3600) : 3200);
 
 shooting = false;
 await wait(300);
 const video = page.video();
+const name = short ? 'meet-pixie-demo-short.webm' : 'meet-pixie-demo-vertical.webm';
 await ctx.close();
 if (video) {
   const p = await video.path();
-  renameSync(p, `${out}/meet-pixie-demo-vertical.webm`);
-  console.log('video:', `${out}/meet-pixie-demo-vertical.webm`);
+  renameSync(p, `${out}/${name}`);
+  console.log('video:', `${out}/${name}`);
 } else console.log('frames:', frame);
 await browser.close();
