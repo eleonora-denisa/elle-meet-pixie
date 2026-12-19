@@ -9,6 +9,10 @@ She follows your cursor, loves being petted, hunts your pointer with her paws an
 
 *an interactive experience by **elle.exe** — pretty things. powerful code.*
 
+### [▶ Play with Pixie — live demo](https://eleonora-denisa.github.io/elle-meet-pixie/)
+
+<sub>Desktop and mobile · best with sound on</sub>
+
 </div>
 
 ---
