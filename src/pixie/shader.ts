@@ -79,9 +79,13 @@ vec2 warp(vec2 q) {
   return p;
 }
 
+// Explicit LOD everywhere: implicit derivatives are undefined inside divergent
+// branches and produced stray mip-level seams on some GPUs (seen on Metal).
+float gLod = 0.0;
 vec3 tex(vec2 p, float bias) {
-  if (p.x < 0.0 || p.y < 0.0 || p.x > IMG || p.y > IMG) return vec3(0.0);
-  return texture(uTex, p / IMG, bias).rgb;
+  vec2 uv = p / IMG;
+  float inside = step(0.0, uv.x) * step(0.0, uv.y) * step(uv.x, 1.0) * step(uv.y, 1.0);
+  return textureLod(uTex, uv, max(0.0, gLod + bias)).rgb * inside;
 }
 
 vec3 eye(vec3 col, vec2 p, float m, float md, float shade, vec2 c, vec2 r, vec2 irisO, vec2 irisR,
@@ -99,7 +103,7 @@ vec3 eye(vec3 col, vec2 p, float m, float md, float shade, vec2 c, vec2 r, vec2 
   vec2 ic = irisO + off;
   vec2 d = p - ic;
   float k = length(d / (irisR * uDilate));
-  vec3 iris = texture(uTex, (irisO + d / uDilate) / IMG).rgb;
+  vec3 iris = textureLod(uTex, (irisO + d / uDilate) / IMG, max(0.0, gLod - log2(uDilate))).rgb;
   // pupil deepens slightly when dilated
   iris *= mix(1.0, 0.75, smoothstep(1.0, 1.25, uDilate) * smoothstep(0.75, 0.2, k));
   sc *= 1.0 - 0.5 * smoothstep(1.35, 1.0, k);
@@ -147,7 +151,7 @@ vec3 pixie(vec2 q, float bias, bool withEyes) {
   vec2 p = warp(q);
   vec3 col = tex(p, bias);
   if (withEyes) {
-    vec4 m = texture(uMask, p / IMG);
+    vec4 m = textureLod(uMask, p / IMG, 0.0);
     bool nearL = m.a > 0.002 && p.x < 740.0;
     bool nearR = m.a > 0.002 && p.x >= 740.0;
     if (nearL) {
@@ -184,6 +188,7 @@ vec3 pixie(vec2 q, float bias, bool withEyes) {
 void main() {
   vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
   vec2 q = (fc - uOrigin) * uScale;
+  gLod = log2(max(uScale, 1e-4));
 
   vec3 col;
   if (q.y <= FLOOR + 2.0) {
